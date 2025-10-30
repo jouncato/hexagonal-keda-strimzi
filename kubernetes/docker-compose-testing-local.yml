@@ -1,0 +1,91 @@
+version: '3.8'
+
+services:
+  # Infraestructura de Kafka
+  zookeeper:
+    image: quay.io/strimzi/kafka:0.35.1-kafka-3.4.0
+    command: [
+      "sh", "-c",
+      "bin/zookeeper-server-start.sh config/zookeeper.properties"
+    ]
+    ports:
+      - "2181:2181"
+    environment:
+      LOG_DIR: /tmp/logs
+    volumes:
+      - zookeeper-data:/tmp/zookeeper
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "2181"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  kafka:
+    image: quay.io/strimzi/kafka:0.35.1-kafka-3.4.0
+    command: [
+      "sh", "-c",
+      "bin/kafka-server-start.sh config/server.properties --override listeners=PLAINTEXT://0.0.0.0:9092 --override advertised.listeners=PLAINTEXT://kafka:9092 --override zookeeper.connect=zookeeper:2181"
+    ]
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      LOG_DIR: /tmp/logs
+    volumes:
+      - kafka-data:/tmp/kafka-logs
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "9092"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Inicialización del tópico
+  kafka-init:
+    image: quay.io/strimzi/kafka:0.35.1-kafka-3.4.0
+    depends_on:
+      - kafka
+    command: [
+      "sh", "-c",
+      "echo 'Esperando que Kafka esté disponible...' && 
+       sleep 10 && 
+       bin/kafka-topics.sh --create --if-not-exists --bootstrap-server kafka:9092 --partitions 3 --replication-factor 1 --topic flight-states && 
+       echo 'Tópico flight-states creado correctamente.'"
+    ]
+
+  # Aplicaciones
+  producer:
+    build:
+      context: ./opensky-productor
+      dockerfile: Dockerfile
+    depends_on:
+      - kafka-init
+    environment:
+      - KAFKA_BROKERS=kafka:9092
+      - KAFKA_FLIGHT_TOPIC=flight-states
+      - OPENSKY_API_URL=https://opensky-network.org/api
+      - OPENSKY_REQUEST_INTERVAL=10000
+      - OPENSKY_MAX_RETRIES=3
+      - OPENSKY_TIMEOUT=5000
+      - LOG_LEVEL=info
+    restart: unless-stopped
+
+  consumer:
+    build:
+      context: ./opensky-consumidor
+      dockerfile: Dockerfile
+    depends_on:
+      - kafka-init
+    environment:
+      - KAFKA_BROKERS=kafka:9092
+      - KAFKA_GROUP_ID=opensky-consumers
+      - KAFKA_FLIGHT_TOPIC=flight-states
+      - BATCH_SIZE=100
+      - FLUSH_INTERVAL_MS=5000
+      - STATS_INTERVAL_MS=30000
+      - LOG_LEVEL=info
+    restart: unless-stopped
+
+volumes:
+  zookeeper-data:
+  kafka-data:

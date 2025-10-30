@@ -1,0 +1,30 @@
+{
+  "name": "opensky-kafka-consumer",
+  "version": "1.0.0",
+  "description": "Consumidor que procesa datos de vuelos desde Kafka",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "nodemon index.js",
+    "test": "jest"
+  },
+  "dependencies": {
+    "dotenv": "^16.3.1",
+    "kafkajs": "^2.2.4",
+    "winston": "^3.11.0"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "nodemon": "^3.0.1"
+  },
+  "keywords": [
+    "kafka",
+    "opensky",
+    "consumidor",
+    "microservices",
+    "nodejs"
+  ],
+  "author": "",
+  "license": "MIT"
+}

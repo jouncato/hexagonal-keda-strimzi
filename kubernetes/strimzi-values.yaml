@@ -1,0 +1,25 @@
+# Valores personalizados para Strimzi
+namespaceLabels:
+  name: opensky
+  app: kafka
+
+watchNamespaces:
+  - opensky
+
+createGlobalResources: true
+
+# Configuraciones del operador
+roleBindingNamespaces:
+  - opensky
+
+# Recursos para el operador
+resources:
+  limits:
+    memory: 512Mi
+    cpu: 1000m
+  requests:
+    memory: 256Mi
+    cpu: 200m
+
+# Configuración de logs
+logLevel: INFO

@@ -1,0 +1,36 @@
+# kubernetes/strimzi/expose-kafka.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: opensky-cluster-kafka-external
+  namespace: opensky
+  labels:
+    app: opensky-cluster-kafka
+spec:
+  selector:
+    strimzi.io/cluster: opensky-cluster
+    strimzi.io/kind: Kafka
+  ports:
+  - name: kafka-external
+    port: 9094
+    targetPort: 9094
+    protocol: TCP
+  type: NodePort
+---
+kind: Service
+apiVersion: v1
+metadata:
+  name: opensky-cluster-kafka-bootstrap-external
+  namespace: opensky
+  labels:
+    app: opensky-cluster-kafka
+spec:
+  selector:
+    strimzi.io/cluster: opensky-cluster
+    strimzi.io/kind: Kafka
+  ports:
+  - name: kafka-bootstrap
+    port: 9092
+    targetPort: 9092
+    protocol: TCP
+  type: NodePort
