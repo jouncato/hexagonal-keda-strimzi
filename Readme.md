@@ -78,7 +78,6 @@ graph TB
             KB1[Kafka Broker 1]
             KB2[Kafka Broker 2]
             KB3[Kafka Broker 3]
-            TOPIC[Topic: flight-states<br/>12 partitions | RF=3]
         end
 
         subgraph "Consumer Layer"
