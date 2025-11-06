@@ -19,6 +19,15 @@ ENV KAFKA_FLIGHT_TOPIC=flight-states
 ENV BATCH_SIZE=100
 ENV FLUSH_INTERVAL_MS=5000
 ENV LOG_LEVEL=info
+ENV NODE_OPTIONS="--max-old-space-size=1024"
+
+# Crear un directorio para la supervisión de salud
+RUN mkdir -p /app/health
+RUN echo "OK" > /app/health/status
+
+# Verificación de salud
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+  CMD cat /app/health/status || exit 1
 
 # Usuario no root para seguridad
 USER node

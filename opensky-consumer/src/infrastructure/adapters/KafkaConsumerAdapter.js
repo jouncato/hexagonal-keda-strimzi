@@ -80,17 +80,69 @@ export class KafkaConsumerAdapter extends FlightDataConsumer {
         autoCommitInterval: this.config.autoCommitInterval,
         eachMessage: async ({ topic, partition, message }) => {
           try {
-            this.logger.debug(`Mensaje recibido de ${topic}[${partition}]`);
-            await messageHandler(message);
+            this.logger.debug(`Mensaje recibido de ${topic}[${partition}] @ offset ${message.offset}`);
+            await messageHandler(message, { topic, partition });
           } catch (error) {
             this.logger.error(`Error procesando mensaje: ${error.message}`);
           }
         }
       });
-      
+
       this.logger.info('Consumidor de Kafka iniciado');
     } catch (error) {
       this.logger.error(`Error iniciando consumidor de Kafka: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Realiza commit manual de offsets
+   * @param {Object} options - Opciones para el commit
+   * @param {string} options.topic - Topic del mensaje
+   * @param {number} options.partition - Partición del mensaje
+   * @param {string} options.offset - Offset del mensaje a commitear
+   * @returns {Promise<void>}
+   */
+  async commitOffsets({ topic, partition, offset }) {
+    try {
+      await this.consumer.commitOffsets([
+        {
+          topic,
+          partition,
+          offset: String(BigInt(offset) + BigInt(1)) // Kafka espera el próximo offset a leer
+        }
+      ]);
+      this.logger.debug(`Offset commiteado: ${topic}[${partition}] @ ${offset}`);
+    } catch (error) {
+      this.logger.error(`Error commiteando offset: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Pausa el consumo de un topic específico
+   * @returns {Promise<void>}
+   */
+  async pause() {
+    try {
+      this.consumer.pause([{ topic: this.config.topic }]);
+      this.logger.info(`Consumo pausado para topic ${this.config.topic}`);
+    } catch (error) {
+      this.logger.error(`Error pausando consumo: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Resume el consumo de un topic específico
+   * @returns {Promise<void>}
+   */
+  async resume() {
+    try {
+      this.consumer.resume([{ topic: this.config.topic }]);
+      this.logger.info(`Consumo resumido para topic ${this.config.topic}`);
+    } catch (error) {
+      this.logger.error(`Error resumiendo consumo: ${error.message}`);
       throw error;
     }
   }

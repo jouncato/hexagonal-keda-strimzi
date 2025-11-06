@@ -19,6 +19,8 @@ export class FlightDataProcessingService {
     this.batchBuffer = [];
     this.lastFlush = Date.now();
     this.flushIntervalMs = parseInt(process.env.FLUSH_INTERVAL_MS || '5000', 10);
+    this.manualCommit = process.env.KAFKA_AUTO_COMMIT === 'false';
+    this.lastOffset = null; // Almacena el último offset procesado para commit manual
   }
 
   /**
@@ -37,8 +39,8 @@ export class FlightDataProcessingService {
       }, this.flushIntervalMs);
       
       // Suscribirse a los mensajes
-      await this.flightDataConsumer.subscribe(async (message) => {
-        await this.processMessage(message);
+      await this.flightDataConsumer.subscribe(async (message, context) => {
+        await this.processMessage(message, context);
       });
       
       this.logger.info('Consumidor iniciado correctamente');
@@ -75,28 +77,45 @@ export class FlightDataProcessingService {
   /**
    * Procesa un mensaje recibido
    * @param {Object} message - Mensaje recibido
+   * @param {Object} context - Contexto del mensaje (topic, partition)
    * @returns {Promise<void>}
    */
-  async processMessage(message) {
+  async processMessage(message, context) {
     try {
       // Extraer datos del mensaje
-      const { value, timestamp, headers } = message;
-      
+      const { value, timestamp, headers, offset } = message;
+
       if (!value) {
         this.logger.warn('Mensaje recibido sin valor');
         return;
       }
-      
+
       // Parsear el mensaje a entidad de dominio
       const flightState = FlightState.fromJSON(value.toString());
-      
-      // Añadir al buffer para procesamiento por lotes
-      this.batchBuffer.push(flightState);
+
+      // Añadir al buffer para procesamiento por lotes con metadatos
+      this.batchBuffer.push({
+        flightState,
+        metadata: {
+          topic: context?.topic,
+          partition: context?.partition,
+          offset: offset
+        }
+      });
       this.messageCount++;
-      
+
+      // Actualizar el último offset recibido
+      if (context && offset) {
+        this.lastOffset = {
+          topic: context.topic,
+          partition: context.partition,
+          offset: offset
+        };
+      }
+
       // Si alcanzamos el tamaño del lote, procesar
       await this.flushBufferIfNeeded();
-      
+
     } catch (error) {
       this.logger.error(`Error al procesar mensaje: ${error.message}`);
     }
@@ -124,22 +143,40 @@ export class FlightDataProcessingService {
     if (this.batchBuffer.length === 0) {
       return;
     }
-    
+
     const batchToProcess = [...this.batchBuffer];
     this.batchBuffer = [];
     this.lastFlush = Date.now();
-    
+
+    // Extraer el último offset del batch
+    const lastItem = batchToProcess[batchToProcess.length - 1];
+    const lastOffsetInBatch = lastItem?.metadata;
+
     try {
-      await this.flightDataRepository.saveMany(batchToProcess);
-      this.logger.info(`Procesado lote de ${batchToProcess.length} estados de vuelo`);
+      // Extraer solo los flightStates del batch (sin metadata)
+      const flightStates = batchToProcess.map(item => item.flightState);
+
+      await this.flightDataRepository.saveMany(flightStates);
+      this.logger.info(`Procesado lote de ${flightStates.length} estados de vuelo`);
+
+      // Hacer commit manual del offset si está habilitado
+      if (this.manualCommit && lastOffsetInBatch && this.flightDataConsumer.commitOffsets) {
+        try {
+          await this.flightDataConsumer.commitOffsets(lastOffsetInBatch);
+          this.logger.debug(`Commit manual realizado hasta offset ${lastOffsetInBatch.offset}`);
+        } catch (commitError) {
+          this.logger.error(`Error al hacer commit de offset: ${commitError.message}`);
+          // No lanzamos el error para no detener el procesamiento
+        }
+      }
     } catch (error) {
       this.logger.error(`Error al guardar lote: ${error.message}`);
       // Reintentar individualmente
-      for (const flightState of batchToProcess) {
+      for (const item of batchToProcess) {
         try {
-          await this.flightDataRepository.save(flightState);
+          await this.flightDataRepository.save(item.flightState);
         } catch (innerError) {
-          this.logger.error(`Error al guardar estado de vuelo ${flightState.icao24}: ${innerError.message}`);
+          this.logger.error(`Error al guardar estado de vuelo ${item.flightState.icao24}: ${innerError.message}`);
         }
       }
     }
